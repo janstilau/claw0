@@ -335,7 +335,19 @@ async def _agent_loop(model: str, system: str, messages: list[dict]) -> str:
             if messages:
                 messages.pop()
             return f"API Error: {exc}"
-        messages.append({"role": "assistant", "content": response.content})
+        # 兼容性处理：将对象转为字典列表
+        assistant_content = []
+        for block in response.content:
+            if block.type == "text":
+                assistant_content.append({"type": "text", "text": block.text})
+            elif block.type == "tool_use":
+                assistant_content.append({
+                    "type": "tool_use",
+                    "id": block.id,
+                    "name": block.name,
+                    "input": block.input,
+                })
+        messages.append({"role": "assistant", "content": assistant_content})
         if response.stop_reason == "end_turn":
             return "".join(b.text for b in response.content if hasattr(b, "text")) or "[no text]"
         if response.stop_reason == "tool_use":

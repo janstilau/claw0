@@ -418,10 +418,23 @@ def agent_loop() -> None:
                     messages.pop()
                 break
 
+            # 兼容性处理：将对象转为字典列表，避免第三方 API 序列化错误
+            assistant_content = []
+            for block in response.content:
+                if block.type == "text":
+                    assistant_content.append({"type": "text", "text": block.text})
+                elif block.type == "tool_use":
+                    assistant_content.append({
+                        "type": "tool_use",
+                        "id": block.id,
+                        "name": block.name,
+                        "input": block.input,
+                    })
+
             # 追加 assistant 回复到历史
             messages.append({
                 "role": "assistant",
-                "content": response.content,
+                "content": assistant_content,
             })
 
             # --- 检查 stop_reason ---

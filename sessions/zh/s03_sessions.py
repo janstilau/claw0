@@ -816,15 +816,10 @@ def agent_loop() -> None:
                     messages.pop()
                 break
 
-            messages.append({
-                "role": "assistant",
-                "content": response.content,
-            })
-
-            # 将内容块序列化为 JSONL 存储格式
+            # 兼容性处理：将对象转为字典列表
             serialized_content = []
             for block in response.content:
-                if hasattr(block, "text"):
+                if block.type == "text":
                     serialized_content.append({"type": "text", "text": block.text})
                 elif block.type == "tool_use":
                     serialized_content.append({
@@ -833,6 +828,13 @@ def agent_loop() -> None:
                         "name": block.name,
                         "input": block.input,
                     })
+            
+            # 追加 assistant 回复到历史 (使用序列化后的字典)
+            messages.append({
+                "role": "assistant",
+                "content": serialized_content,
+            })
+            
             store.save_turn("assistant", serialized_content)
 
             if response.stop_reason == "end_turn":

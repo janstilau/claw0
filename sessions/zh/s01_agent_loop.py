@@ -133,7 +133,7 @@ def agent_loop() -> None:
 
             messages.append({
                 "role": "assistant",
-                "content": response.content,
+                "content": assistant_text,
             })
 
         elif response.stop_reason == "tool_use":
