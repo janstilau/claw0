@@ -1,16 +1,16 @@
-# Evergreen Memory
+# 常青记忆
 
-> This file stores long-term facts and preferences that don't change day to day.
-> The agent reads this at the start of each session for context.
+> 本文件用于存储不会随日常频繁变化的长期事实与偏好。
+> 智能体会在每次会话开始时读取此文件以获取上下文。
 
-## User Preferences
+## 用户偏好
 
-- Prefers concise answers over verbose explanations
-- Timezone: Asia/Shanghai (UTC+8)
-- Primary language: Chinese, comfortable with English technical terms
+- 相比冗长解释，更偏好简洁回答
+- 时区：Asia/Shanghai（UTC+8）
+- 主要语言：中文，同时能接受英文技术术语
 
-## Important Context
+## 重要背景
 
-- Working on an AI agent project
-- Interested in system architecture and design patterns
-- Values code quality and clean abstractions
+- 正在进行 AI 智能体相关项目
+- 对系统架构和设计模式感兴趣
+- 重视代码质量与清晰抽象

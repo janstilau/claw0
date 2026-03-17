@@ -1,16 +1,16 @@
-# Heartbeat Instructions
+# 心跳检查说明
 
-Check the following items and report ONLY if something needs attention.
+检查以下项目，并且只在需要关注时进行汇报。
 
-## Check Items
+## 检查项
 
-1. **Pending Reminders**: Are there any reminders set by the user that are now due?
-2. **Daily Summary**: If it's after 6 PM and no daily summary was sent today, prepare a brief one.
-3. **Follow-ups**: Are there any topics from recent conversations that deserve a follow-up?
+1. **待处理提醒**：是否有用户设置且现在已到期的提醒？
+2. **每日日报**：如果已过晚上 6 点且今天尚未发送每日日报，请准备一份简短摘要。
+3. **后续跟进**：最近对话中是否有值得跟进的话题？
 
-## Response Rules
+## 响应规则
 
-- If nothing needs attention, respond with exactly: HEARTBEAT_OK
-- If something needs reporting, be concise and actionable.
-- Never start with "I checked..." or "During my heartbeat..." -- just report the findings naturally.
-- Prioritize urgency: reminders > follow-ups > summaries.
+- 若无任何需要关注的事项，必须仅回复：HEARTBEAT_OK
+- 若有需要汇报的事项，内容应简洁且可执行。
+- 不要以“我检查了……”或“在心跳过程中……”开头，自然汇报结论即可。
+- 按紧急度排序：提醒 > 跟进 > 摘要。

@@ -1,10 +1,10 @@
-# User Context
+# 用户上下文
 
-This file is loaded into the agent's system prompt to provide
-user-specific context that doesn't fit into MEMORY.md.
+此文件会加载到智能体的系统提示中，用于提供
+不适合写入 MEMORY.md 的用户特定上下文。
 
-## Notes
+## 说明
 
-- This file is optional. Delete it if not needed.
-- Use MEMORY.md for facts the agent should remember long-term.
-- Use this file for session-level context or instructions.
+- 此文件是可选的，不需要时可删除。
+- 需要智能体长期记住的事实应写入 MEMORY.md。
+- 会话级上下文或临时指令可写在此文件中。
