@@ -7,7 +7,8 @@
             "request": "launch",
             "program": "${file}",
             "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}"
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
             "name": "zh/s01: Agent Loop",
@@ -15,7 +16,8 @@
             "request": "launch",
             "program": "${workspaceFolder}/sessions/zh/s01_agent_loop.py",
             "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}"
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
             "name": "zh/s02: Tool Use",
@@ -23,7 +25,8 @@
             "request": "launch",
             "program": "${workspaceFolder}/sessions/zh/s02_tool_use.py",
             "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}"
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
             "name": "zh/s03: Sessions",
@@ -31,7 +34,8 @@
             "request": "launch",
             "program": "${workspaceFolder}/sessions/zh/s03_sessions.py",
             "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}"
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
             "name": "zh/s04: Channels",
@@ -39,7 +43,8 @@
             "request": "launch",
             "program": "${workspaceFolder}/sessions/zh/s04_channels.py",
             "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}"
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
             "name": "zh/s05: Gateway & Routing",
@@ -47,7 +52,8 @@
             "request": "launch",
             "program": "${workspaceFolder}/sessions/zh/s05_gateway_routing.py",
             "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}"
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
             "name": "zh/s06: Intelligence",
@@ -55,7 +61,8 @@
             "request": "launch",
             "program": "${workspaceFolder}/sessions/zh/s06_intelligence.py",
             "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}"
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
             "name": "zh/s07: Heartbeat & Cron",
@@ -63,7 +70,8 @@
             "request": "launch",
             "program": "${workspaceFolder}/sessions/zh/s07_heartbeat_cron.py",
             "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}"
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
             "name": "zh/s08: Delivery",
@@ -71,7 +79,8 @@
             "request": "launch",
             "program": "${workspaceFolder}/sessions/zh/s08_delivery.py",
             "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}"
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
             "name": "zh/s09: Resilience",
@@ -79,7 +88,8 @@
             "request": "launch",
             "program": "${workspaceFolder}/sessions/zh/s09_resilience.py",
             "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}"
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
             "name": "zh/s10: Concurrency",
@@ -87,7 +97,8 @@
             "request": "launch",
             "program": "${workspaceFolder}/sessions/zh/s10_concurrency.py",
             "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}"
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}/.venv/bin/python"
         }
     ]
 }
