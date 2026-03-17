@@ -11,91 +11,91 @@
             "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
-            "name": "zh/s01: Agent Loop",
+            "name": "s01: Agent Loop",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/sessions/zh/s01_agent_loop.py",
+            "program": "${workspaceFolder}/sessions/s01_agent_loop.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
-            "name": "zh/s02: Tool Use",
+            "name": "s02: Tool Use",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/sessions/zh/s02_tool_use.py",
+            "program": "${workspaceFolder}/sessions/s02_tool_use.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
-            "name": "zh/s03: Sessions",
+            "name": "s03: Sessions",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/sessions/zh/s03_sessions.py",
+            "program": "${workspaceFolder}/sessions/s03_sessions.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
-            "name": "zh/s04: Channels",
+            "name": "s04: Channels",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/sessions/zh/s04_channels.py",
+            "program": "${workspaceFolder}/sessions/s04_channels.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
-            "name": "zh/s05: Gateway & Routing",
+            "name": "s05: Gateway & Routing",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/sessions/zh/s05_gateway_routing.py",
+            "program": "${workspaceFolder}/sessions/s05_gateway_routing.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
-            "name": "zh/s06: Intelligence",
+            "name": "s06: Intelligence",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/sessions/zh/s06_intelligence.py",
+            "program": "${workspaceFolder}/sessions/s06_intelligence.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
-            "name": "zh/s07: Heartbeat & Cron",
+            "name": "s07: Heartbeat & Cron",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/sessions/zh/s07_heartbeat_cron.py",
+            "program": "${workspaceFolder}/sessions/s07_heartbeat_cron.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
-            "name": "zh/s08: Delivery",
+            "name": "s08: Delivery",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/sessions/zh/s08_delivery.py",
+            "program": "${workspaceFolder}/sessions/s08_delivery.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
-            "name": "zh/s09: Resilience",
+            "name": "s09: Resilience",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/sessions/zh/s09_resilience.py",
+            "program": "${workspaceFolder}/sessions/s09_resilience.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
-            "name": "zh/s10: Concurrency",
+            "name": "s10: Concurrency",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/sessions/zh/s10_concurrency.py",
+            "program": "${workspaceFolder}/sessions/s10_concurrency.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/.venv/bin/python"
