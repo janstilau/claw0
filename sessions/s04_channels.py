@@ -81,14 +81,14 @@ def print_channel(text: str) -> None:
 @dataclass
 class InboundMessage:
     """所有通道都规范化为此结构。Agent 循环只看到 InboundMessage。"""
-    text: str
-    sender_id: str
-    channel: str = ""
-    account_id: str = ""
-    peer_id: str = ""
-    is_group: bool = False
-    media: list = field(default_factory=list)
-    raw: dict = field(default_factory=dict)
+    text: str  # 用户发送的文本内容（已按通道解析为可读文本）
+    sender_id: str  # 发送者在该通道内的唯一标识
+    channel: str = ""  # 消息来源通道名（如 cli / telegram / feishu）
+    account_id: str = ""  # 当前 bot 账号标识（同一通道可有多个账号）
+    peer_id: str = ""  # 会话对端标识（私聊用户或群/话题标识）
+    is_group: bool = False  # 是否来自群聊场景（True=群聊，False=私聊）
+    media: list = field(default_factory=list)  # 媒体附件列表（图片/视频等的元数据）
+    raw: dict = field(default_factory=dict)  # 原始平台消息体，便于调试与扩展
 
 @dataclass
 class ChannelAccount:
@@ -165,10 +165,23 @@ def load_offset(path: Path) -> int:
 # TelegramChannel -- Bot API 长轮询
 # ---------------------------------------------------------------------------
 
+# 运行机制说明:
+# 1) 启动时读取本地 offset 文件, 恢复上次消费到的 update_id+1。
+# 2) 通过 getUpdates 长轮询拉取 message 更新, 并立即推进 offset 落盘。
+# 3) 对同一轮询结果做去重(_seen), 防止网络抖动时重复处理。
+# 4) 对 media_group 消息按 500ms 窗口聚合, 将一组媒体合并成一个 InboundMessage。
+# 5) 对文本消息按 (peer_id, sender_id) 做 1s 窗口合并, 解决 Telegram 长文本分片。
+# 6) 最终统一输出 InboundMessage 给上层 agent, 上层无需感知 Telegram 细节。
+# 7) 发送侧自动处理 topic 线程路由和超长消息分片, 保证 API 调用成功率。
 class TelegramChannel(Channel):
     name = "telegram"
     MAX_MSG_LEN = 4096
 
+    # 初始化 Telegram 通道:
+    # - 校验 httpx 依赖
+    # - 准备 Bot API 客户端与基础 URL
+    # - 读取 allowed_chats 白名单
+    # - 恢复 offset 与各种缓冲/去重状态
     def __init__(self, account: ChannelAccount) -> None:
         if not HAS_HTTPX:
             raise RuntimeError("TelegramChannel requires httpx: pip install httpx")
@@ -184,6 +197,11 @@ class TelegramChannel(Channel):
         self._media_groups: dict[str, dict] = {}
         self._text_buf: dict[tuple[str, str], dict] = {}
 
+    # Telegram Bot API 的统一调用入口:
+    # - 过滤 None 参数
+    # - 执行 POST 请求
+    # - 统一处理异常和 API 错误响应
+    # - 返回 result 字段, 失败返回 {}
     def _api(self, method: str, **params: Any) -> dict:
         filtered = {k: v for k, v in params.items() if v is not None}
         try:
@@ -197,9 +215,17 @@ class TelegramChannel(Channel):
             print(f"  {RED}[telegram] {method}: {exc}{RESET}")
             return {}
 
+    # 发送“正在输入”状态, 提升交互体验。
+    # 通常在调用大模型前先发, 减少用户等待焦虑。
     def send_typing(self, chat_id: str) -> None:
         self._api("sendChatAction", chat_id=chat_id, action="typing")
 
+    # 拉取并标准化消息:
+    # - 用当前 offset 长轮询 getUpdates
+    # - 对每条 update 推进 offset 并持久化
+    # - 过滤重复、空消息、不在白名单的会话
+    # - 将媒体消息入媒体缓冲, 文本消息入文本缓冲
+    # - 返回本轮可“成熟输出”的所有 InboundMessage
     def poll(self) -> list[InboundMessage]:
         result = self._api("getUpdates", offset=self._offset, timeout=30,
                            allowed_updates=["message"])
@@ -232,6 +258,8 @@ class TelegramChannel(Channel):
 
         return self._flush_all()
 
+    # 一次性冲刷所有缓冲:
+    # 先输出已到期的媒体组, 再输出已静默的文本缓冲。
     def _flush_all(self) -> list[InboundMessage]:
         ready = self._flush_media()
         ready.extend(self._flush_text())
@@ -239,12 +267,19 @@ class TelegramChannel(Channel):
 
     # -- 媒体组缓冲 (500ms 窗口) --
 
+    # 将带 media_group_id 的消息暂存到对应分组。
+    # 目的是等待同组消息到齐后再整体交给上层。
     def _buf_media(self, msg: dict, update: dict) -> None:
         mgid = msg["media_group_id"]
         if mgid not in self._media_groups:
             self._media_groups[mgid] = {"ts": time.monotonic(), "entries": []}
         self._media_groups[mgid]["entries"].append((msg, update))
 
+    # 冲刷到期媒体组:
+    # - 超过 500ms 的分组视为“到齐”
+    # - 合并 caption 与媒体 file_id 列表
+    # - 复用 _parse 构造基础 InboundMessage 并补充 media 字段
+    # - 应用 allowed_chats 白名单过滤
     def _flush_media(self) -> list[InboundMessage]:
         now = time.monotonic()
         ready: list[InboundMessage] = []
@@ -271,6 +306,9 @@ class TelegramChannel(Channel):
     # -- 文本合并 (1s 窗口) --
     # Telegram 会将长粘贴拆分成多个片段; 缓冲后在 1s 静默后发出。
 
+    # 按 (peer_id, sender_id) 缓冲文本:
+    # - 同一用户短时间内连续片段会拼接成一条
+    # - 每次追加都会刷新最近时间戳
     def _buf_text(self, inbound: InboundMessage) -> None:
         key = (inbound.peer_id, inbound.sender_id)
         now = time.monotonic()
@@ -280,6 +318,9 @@ class TelegramChannel(Channel):
         else:
             self._text_buf[key] = {"text": inbound.text, "msg": inbound, "ts": now}
 
+    # 冲刷文本缓冲:
+    # - 超过 1s 没有新片段时, 认为该条文本已完整
+    # - 返回可交给上层的 InboundMessage 列表
     def _flush_text(self) -> list[InboundMessage]:
         now = time.monotonic()
         ready: list[InboundMessage] = []
@@ -292,6 +333,10 @@ class TelegramChannel(Channel):
 
     # -- 消息解析 --
 
+    # 将 Telegram 原始 message 解析为 InboundMessage:
+    # - 解析 user/chat 基本身份信息
+    # - 兼容 private/group/supergroup/forum topic 场景
+    # - 计算统一 peer_id, 用于会话路由与上下文隔离
     def _parse(self, msg: dict, raw_update: dict) -> InboundMessage | None:
         chat = msg.get("chat", {})
         chat_type = chat.get("type", "")
@@ -318,10 +363,17 @@ class TelegramChannel(Channel):
             is_group=is_group, raw=raw_update,
         )
 
+    # Channel 抽象接口实现:
+    # - 从 poll() 结果中取第一条消息返回
+    # - 主要用于统一接口兼容, 实际生产由 poll 批量处理
     def receive(self) -> InboundMessage | None:
         msgs = self.poll()
         return msgs[0] if msgs else None
 
+    # 发送文本到 Telegram:
+    # - 支持 "chat_id:topic:thread_id" 路由到 forum 话题
+    # - 对超长文本按平台限制分片发送
+    # - 任一分片失败则整体返回 False
     def send(self, to: str, text: str, **kwargs: Any) -> bool:
         chat_id, thread_id = to, None
         if ":topic:" in to:
@@ -334,6 +386,9 @@ class TelegramChannel(Channel):
                 ok = False
         return ok
 
+    # 文本分片:
+    # - Telegram 单条上限 4096 字符
+    # - 优先按换行切分, 避免在句中硬切
     def _chunk(self, text: str) -> list[str]:
         if len(text) <= self.MAX_MSG_LEN:
             return [text]
@@ -348,6 +403,7 @@ class TelegramChannel(Channel):
             text = text[cut:].lstrip("\n")
         return chunks
 
+    # 关闭底层 HTTP 连接, 释放资源。
     def close(self) -> None:
         self._http.close()
 
@@ -526,6 +582,7 @@ TOOLS = [
      "input_schema": {"type": "object", "required": ["content"],
                       "properties": {"content": {"type": "string",
                                                   "description": "The text to remember."}}}},
+    
     {"name": "memory_search", "description": "Search through saved memory notes.",
      "input_schema": {"type": "object", "required": ["query"],
                       "properties": {"query": {"type": "string",
@@ -611,12 +668,16 @@ def handle_repl_command(cmd: str, mgr: ChannelManager) -> bool:
 # Agent 回合
 # ---------------------------------------------------------------------------
 
+# 当有输入的时候, 会使用这里,  InboundMessage 就是混合了多方的一个消息
 def run_agent_turn(
     inbound: InboundMessage,
     conversations: dict[str, list[dict]],
     mgr: ChannelManager,
 ) -> None:
     sk = build_session_key(inbound.channel, inbound.account_id, inbound.peer_id)
+    # 从这里来看, 是根据 channel, account_id, peer_id 来构建一个 session key
+    # 这个 session key 就是用来标识一个会话的
+    # 所以其实不同的 channel, account_id, peer_id 组合, 是算在不同的会话里面, 他们之间的消息不会互相干扰
     if sk not in conversations:
         conversations[sk] = []
     messages = conversations[sk]
@@ -666,6 +727,7 @@ def run_agent_turn(
         if response.stop_reason == "end_turn":
             text = "".join(b.text for b in response.content if hasattr(b, "text"))
             if text:
+                # 这里是将 assistant 的回复, 发送给用户, 这里使用了 send, 也就是抽象数据类型, 来避免直接依赖具体的通道实现
                 ch = mgr.get(inbound.channel)
                 if ch:
                     ch.send(inbound.peer_id, text)
