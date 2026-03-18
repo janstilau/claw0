@@ -80,11 +80,11 @@ def normalize_agent_id(value: str) -> str:
 # ---------------------------------------------------------------------------
 # 绑定: 五层路由解析
 # ---------------------------------------------------------------------------
-# 第1层: peer_id    -- 将特定用户路由到某个 agent
+# 第1层:er_id    -- 将特定用户路由到某个 agent
 # 第2层: guild_id   -- guild/服务器级别
 # 第3层: account_id -- bot 账号级别
 # 第4层: channel    -- 整个通道 (如所有 Telegram)
-# 第5层: default    -- 兜底
+# 第5层: default    -- 兜底 pe
 
 @dataclass
 class Binding:
@@ -398,6 +398,7 @@ class GatewayServer:
         self._server: Any = None
         self._running = False
 
+    # 启动网关服务器. 这算是真实环境的核心, 用户真实使用 claw, 也是通过 gateway 来进行通信的. 
     async def start(self) -> None:
         try:
             import websockets
@@ -434,6 +435,8 @@ class GatewayServer:
                 asyncio.ensure_future(ws.send(msg))
             except Exception:
                 self._clients.discard(ws)
+                
+                
 # {"jsonrpc":"2.0","id":"req-4","method":"bindings.set","params":{"agent_id":"sage","tier":4,"match_key":"channel","match_value":"telegram","priority":0}}
 #{"jsonrpc":"2.0","id":"req-3","method":"send","params":{"channel":"cli","peer_id":"u-001","text":"你好"}}
     async def _dispatch(self, raw: str) -> dict | None:
@@ -447,6 +450,7 @@ class GatewayServer:
             "bindings.list": self._m_bind_list, "sessions.list": self._m_sessions,
             "agents.list": self._m_agents, "status": self._m_status,
         }
+        # JSON-RPC 2.0 命令处理
         handler = methods.get(method)
         if not handler:
             return {"jsonrpc": "2.0", "error": {"code": -32601, "message": f"未知命令: {method}"}, "id": rid}
