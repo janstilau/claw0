@@ -190,6 +190,7 @@ class AgentManager:
     def __init__(self, agents_base: Path | None = None) -> None:
         self._agents: dict[str, AgentConfig] = {}
         self._agents_base = agents_base or AGENTS_DIR
+        # 按会话分桶的聊天历史库
         self._sessions: dict[str, list[dict]] = {}
 
     def register(self, config: AgentConfig) -> None:
@@ -314,9 +315,12 @@ async def run_agent(mgr: AgentManager, agent_id: str, session_key: str,
     global _agent_semaphore
     if _agent_semaphore is None:
         _agent_semaphore = asyncio.Semaphore(4)
+        # 这里其实找到的是, agent 的一个配置而已. 
     agent = mgr.get_agent(agent_id)
     if not agent:
         return f"错误: 未找到 agent '{agent_id}'"
+    
+    # 从会话库中获取聊天历史, 然后拼接本次用户的输入. 
     messages = mgr.get_session(session_key)
     messages.append({"role": "user", "content": user_text})
     async with _agent_semaphore:
@@ -362,6 +366,7 @@ async def _agent_loop(model: str, system: str, messages: list[dict]) -> str:
                     "name": block.name,
                     "input": block.input,
                 })
+                
         messages.append({"role": "assistant", "content": assistant_content})
         if response.stop_reason == "end_turn":
             return "".join(b.text for b in response.content if hasattr(b, "text")) or "[no text]"
@@ -429,7 +434,8 @@ class GatewayServer:
                 asyncio.ensure_future(ws.send(msg))
             except Exception:
                 self._clients.discard(ws)
-
+# {"jsonrpc":"2.0","id":"req-4","method":"bindings.set","params":{"agent_id":"sage","tier":4,"match_key":"channel","match_value":"telegram","priority":0}}
+#{"jsonrpc":"2.0","id":"req-3","method":"send","params":{"channel":"cli","peer_id":"u-001","text":"你好"}}
     async def _dispatch(self, raw: str) -> dict | None:
         try:
             req = json.loads(raw)
@@ -449,6 +455,7 @@ class GatewayServer:
         except Exception as exc:
             return {"jsonrpc": "2.0", "error": {"code": -32000, "message": str(exc)}, "id": rid}
 
+
     async def _m_send(self, p: dict) -> dict:
         text = p.get("text", "")
         if not text:
@@ -460,7 +467,9 @@ class GatewayServer:
             sk = build_session_key(aid, channel=ch, peer_id=pid,
                                    dm_scope=a.dm_scope if a else "per-peer")
         else:
+            # 真正的进行 router 的地方. 
             aid, sk = resolve_route(self._bindings, self._mgr, ch, pid)
+            # 需要发送消息, 才会启动 agent 进行处理. 
         reply = await run_agent(self._mgr, aid, sk, text, on_typing=self._typing_cb)
         return {"agent_id": aid, "session_key": sk, "reply": reply}
 
@@ -518,6 +527,7 @@ def setup_demo() -> tuple[AgentManager, BindingTable]:
 # REPL + 命令
 # ---------------------------------------------------------------------------
 
+# REPL 的命令, 大部分都是显示的功能, 没有实际的处理逻辑. 
 def cmd_bindings(bt: BindingTable) -> None:
     all_b = bt.list_all()
     if not all_b:
@@ -565,6 +575,7 @@ def cmd_sessions(mgr: AgentManager) -> None:
 # 主程序入口
 def repl() -> None:
     mgr, bindings = setup_demo()
+    
     print(f"{DIM}{'=' * 64}{RESET}")
     print(f"{DIM}  claw0  |  第05节: 网关与路由{RESET}")
     print(f"{DIM}  模型: {MODEL_ID}{RESET}")
@@ -582,6 +593,7 @@ def repl() -> None:
             user_input = input(f"{CYAN}{BOLD}你 > {RESET}").strip()
         except (KeyboardInterrupt, EOFError):
             print(f"\n{DIM}再见。{RESET}"); break
+            
         if not user_input:
             continue
         if user_input.lower() in ("quit", "exit"):
@@ -605,6 +617,7 @@ def repl() -> None:
                     force_agent = ""
                     print(f"  {DIM}已恢复自动路由模式。{RESET}")
                 else:
+                    # cmd 的命令, 可以进行强制的 aid 的指定, 这是一个 cmd 才有的方便调试的东西. 
                     aid = normalize_agent_id(args)
                     if mgr.get_agent(aid):
                         force_agent = aid
@@ -629,6 +642,7 @@ def repl() -> None:
             session_key = build_session_key(agent_id, channel=ch, peer_id=pid,
                                             dm_scope=a.dm_scope if a else "per-peer")
         else:
+            # resolve_route 用来获取, 本次的对话, 到底应该使用哪个 agent 来命中. 
             agent_id, session_key = resolve_route(bindings, mgr, channel=ch, peer_id=pid)
 
         agent = mgr.get_agent(agent_id)
