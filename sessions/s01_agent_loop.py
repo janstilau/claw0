@@ -1,5 +1,5 @@
 """
-Section 01: Agent 循环
+第01节: Agent 循环
 "Agent 就是 while True + stop_reason"
 
     用户输入 --> [messages[]] --> LLM API --> stop_reason?
@@ -26,6 +26,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from anthropic import Anthropic
+import logtool
 
 # ---------------------------------------------------------------------------
 # 配置
@@ -38,8 +39,9 @@ client = Anthropic(
     api_key=os.getenv("ANTHROPIC_API_KEY"),
     base_url=os.getenv("ANTHROPIC_BASE_URL") or None,
 )
+logger = logtool.get_logger()
 
-SYSTEM_PROMPT = "You are a helpful AI assistant. Answer questions directly."
+SYSTEM_PROMPT = "你是一个有用的 AI 助手。 Answer questions directly."
 
 # ---------------------------------------------------------------------------
 # ANSI 颜色
@@ -53,11 +55,11 @@ BOLD = "\033[1m"
 
 
 def colored_prompt() -> str:
-    return f"{CYAN}{BOLD}You > {RESET}"
+    return f"{CYAN}{BOLD}你 > {RESET}"
 
 
 def print_assistant(text: str) -> None:
-    print(f"\n{GREEN}{BOLD}Assistant:{RESET} {text}\n")
+    print(f"\n{GREEN}{BOLD}助手:{RESET} {text}\n")
 
 
 def print_info(text: str) -> None:
@@ -82,8 +84,8 @@ def agent_loop() -> None:
     messages: list[dict] = []
 
     print_info("=" * 60)
-    print_info("  claw0  |  Section 01: Agent 循环")
-    print_info(f"  Model: {MODEL_ID}")
+    print_info("  claw0  |  第01节: Agent 循环")
+    print_info(f"  模型: {MODEL_ID}")
     print_info("  输入 'quit' 或 'exit' 退出. Ctrl+C 同样有效.")
     print_info("=" * 60)
     print()
@@ -117,8 +119,15 @@ def agent_loop() -> None:
                 system=SYSTEM_PROMPT,
                 messages=messages,
             )
+            logtool.log_api_interaction(
+                model=MODEL_ID,
+                system=SYSTEM_PROMPT,
+                messages=messages,
+                response=response,
+                logger=logger,
+            )
         except Exception as exc:
-            print(f"\n{YELLOW}API Error: {exc}{RESET}\n")
+            print(f"\n{YELLOW}API 错误: {exc}{RESET}\n")
             messages.pop()
             continue
 
@@ -164,7 +173,7 @@ def agent_loop() -> None:
 
 def main() -> None:
     if not os.getenv("ANTHROPIC_API_KEY"):
-        print(f"{YELLOW}Error: ANTHROPIC_API_KEY 未设置.{RESET}")
+        print(f"{YELLOW}错误: ANTHROPIC_API_KEY 未设置.{RESET}")
         print(f"{DIM}将 .env.example 复制为 .env 并填入你的 key.{RESET}")
         sys.exit(1)
 
@@ -173,16 +182,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
-# ---------------------------------------------------------------------------
-# stop_reason 速记:
-# 1) end_turn: 模型本轮自然结束
-# 2) tool_use: 模型请求调用工具 (如 askUserQuestion 通常先返回 tool_use, 再由宿主执行工具并回传 tool_result)
-# 3) max_tokens: 达到 max_tokens 上限被截断
-# 4) stop_sequence: 命中 stop_sequences 中的字符串后停止 (硬边界)
-# 5) pause_turn: 模型请求先暂停一轮, 等待用户或外部事件后继续
-#
-# 实践建议:
-# - 仅靠 system prompt 约束输出格式是软约束, 可能偏离
-# - 需要稳定边界时, 用 "prompt 约束格式 + stop_sequences 硬截断"
-# ---------------------------------------------------------------------------
