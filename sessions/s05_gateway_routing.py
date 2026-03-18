@@ -166,6 +166,7 @@ def build_session_key(agent_id: str, channel: str = "", account_id: str = "",
 # Agent 配置 & 管理器
 # ---------------------------------------------------------------------------
 
+# 这是一个纯数据类, 就是用来初始化 Agent 的配置. 
 @dataclass
 class AgentConfig:
     id: str
@@ -195,8 +196,10 @@ class AgentManager:
         aid = normalize_agent_id(config.id)
         config.id = aid
         self._agents[aid] = config
+        # 根据 aid, 生成了一个路径. 用来存储 Agent 的会话. 
         agent_dir = self._agents_base / aid
         (agent_dir / "sessions").mkdir(parents=True, exist_ok=True)
+        # 还生成了一个工作目录, 用来存储 Agent 的状态. 
         (WORKSPACE_DIR / f"workspace-{aid}").mkdir(parents=True, exist_ok=True)
 
     def get_agent(self, agent_id: str) -> AgentConfig | None:
@@ -223,6 +226,7 @@ TOOLS = [
     {"name": "read_file", "description": "Read the contents of a file.",
      "input_schema": {"type": "object", "required": ["file_path"],
                       "properties": {"file_path": {"type": "string", "description": "Path to the file."}}}},
+    
     {"name": "get_current_time", "description": "Get the current date and time in UTC.",
      "input_schema": {"type": "object", "properties": {}}},
 ]
@@ -241,6 +245,7 @@ def _tool_read(file_path: str) -> str:
 
 TOOL_HANDLERS: dict[str, Any] = {
     "read_file": lambda file_path: _tool_read(file_path),
+    # 这里就是实现了一个获取当前时间的工具. 
     "get_current_time": lambda: datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
 }
 
@@ -500,6 +505,8 @@ def setup_demo() -> tuple[AgentManager, BindingTable]:
         id="sage", name="Sage",
         personality="直接、理性、简洁，更偏好事实而非观点。",
     ))
+    
+    
     bt = BindingTable()
     bt.add(Binding(agent_id="luna", tier=5, match_key="default", match_value="*"))
     bt.add(Binding(agent_id="sage", tier=4, match_key="channel", match_value="telegram"))
@@ -555,6 +562,7 @@ def cmd_sessions(mgr: AgentManager) -> None:
         print(f"  {GREEN}{k}{RESET} ({n} 条消息)")
     print()
 
+# 主程序入口
 def repl() -> None:
     mgr, bindings = setup_demo()
     print(f"{DIM}{'=' * 64}{RESET}")
@@ -562,6 +570,7 @@ def repl() -> None:
     print(f"{DIM}  模型: {MODEL_ID}{RESET}")
     print(f"{DIM}{'=' * 64}{RESET}")
     print(f"{DIM}  /bindings  /route <ch> <peer>  /agents  /sessions  /switch <id>  /gateway{RESET}")
+    
     print()
 
     ch, pid = "cli", "repl-user"
