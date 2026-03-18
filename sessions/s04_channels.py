@@ -42,7 +42,8 @@ client = Anthropic(
     api_key=os.getenv("ANTHROPIC_API_KEY"),
     base_url=os.getenv("ANTHROPIC_BASE_URL") or None,
 )
-logger = logtool.get_logger()
+logger = logtool.get_logger() 
+
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent.parent / "workspace"
 WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
 STATE_DIR = WORKSPACE_DIR / ".state"
