@@ -134,11 +134,13 @@ class CLIChannel(Channel):
 
     def receive(self) -> InboundMessage | None:
         try:
+            # 对于 CLI 来书, recieve 就是等着用户的输入. 
             text = input(f"{CYAN}{BOLD}你 > {RESET}").strip()
         except (KeyboardInterrupt, EOFError):
             return None
         if not text:
             return None
+        # 然后就是将 用户的输入, 变为一个 Message 对象. 
         return InboundMessage(
             text=text, sender_id="cli-user", channel="cli",
             account_id=self.account_id, peer_id="cli-user",
@@ -203,6 +205,7 @@ class TelegramChannel(Channel):
     # - 执行 POST 请求
     # - 统一处理异常和 API 错误响应
     # - 返回 result 字段, 失败返回 {}
+    # 这里其实就是 Http 的 send 函数. 
     def _api(self, method: str, **params: Any) -> dict:
         filtered = {k: v for k, v in params.items() if v is not None}
         try:
@@ -381,6 +384,7 @@ class TelegramChannel(Channel):
             parts = to.split(":topic:")
             chat_id, thread_id = parts[0], int(parts[1]) if len(parts) > 1 else None
         ok = True
+        # 发消息, 就是调用 API 进行发送. 
         for chunk in self._chunk(text):
             if not self._api("sendMessage", chat_id=chat_id, text=chunk,
                              message_thread_id=thread_id):
