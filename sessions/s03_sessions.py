@@ -125,14 +125,29 @@ def safe_path(raw: str) -> Path:
 class SessionStore:
     """管理 agent 会话的持久化存储。"""
 
+    # 作用: 初始化会话存储根目录与索引加载状态。
+    # 效果: 准备好 sessions 目录与内存中的 _index/current_session_id。
+    # JSON 文件变化: 仅确保目录存在并读取 sessions.json；不会新增/修改 JSON 内容。
     def __init__(self, agent_id: str = "default"):
         self.agent_id = agent_id
         self.base_dir = WORKSPACE_DIR / ".sessions" / "agents" / agent_id / "sessions"
         self.base_dir.mkdir(parents=True, exist_ok=True)
+        # 会话索引文件：保存所有会话的元数据（标签、创建时间、最后活跃时间、消息数）
+        #         {
+        #   "5389dd18fca9": {
+        #     "label": "initial",
+        #     "created_at": "2026-03-18T02:40:47.372881+00:00",
+        #     "last_active": "2026-03-18T02:44:46.771992+00:00",
+        #     "message_count": 21
+        #   }
+        # }
         self.index_path = self.base_dir.parent / "sessions.json"
         self._index: dict[str, dict] = self._load_index()
         self.current_session_id: str | None = None
 
+    # 作用: 从 sessions.json 载入会话元数据索引。
+    # 效果: 返回内存索引字典；文件缺失或损坏时返回空字典。
+    # JSON 文件变化: 不会改文件，只读取 sessions.json。
     def _load_index(self) -> dict[str, dict]:
         if self.index_path.exists():
             try:
@@ -141,15 +156,24 @@ class SessionStore:
                 return {}
         return {}
 
+    # 作用: 将内存中的 _index 持久化到 sessions.json。
+    # 效果: 当前会话元数据（label/last_active/message_count）落盘。
+    # JSON 文件变化: 重写 sessions.json 全量内容（漂亮缩进格式）。
     def _save_index(self) -> None:
         self.index_path.write_text(
             json.dumps(self._index, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
 
+    # 作用: 计算某个 session_id 对应的 JSONL 文件路径。
+    # 效果: 返回路径对象，供创建/读取/追加时复用。
+    # JSON 文件变化: 无，纯路径计算。
     def _session_path(self, session_id: str) -> Path:
         return self.base_dir / f"{session_id}.jsonl"
 
+    # 作用: 新建一个会话并注册到索引。
+    # 效果: 生成 session_id，创建空的 <session_id>.jsonl，并设置为当前会话。
+    # JSON 文件变化: sessions.json 新增一条元数据；对应 jsonl 文件被 touch 创建为空文件。
     def create_session(self, label: str = "") -> str:
         session_id = uuid.uuid4().hex[:12]
         now = datetime.now(timezone.utc).isoformat()
@@ -164,6 +188,9 @@ class SessionStore:
         self.current_session_id = session_id
         return session_id
 
+    # 作用: 加载某个会话并重建 API messages[]。
+    # 效果: 若会话文件存在则切换 current_session_id 并返回重建后的消息历史。
+    # JSON 文件变化: 无，仅读取 <session_id>.jsonl。
     def load_session(self, session_id: str) -> list[dict]:
         """从 JSONL 重建 API 格式的 messages[]。"""
         path = self._session_path(session_id)
@@ -172,6 +199,9 @@ class SessionStore:
         self.current_session_id = session_id
         return self._rebuild_history(path)
 
+    # 作用: 记录一次普通 user/assistant 回合消息。
+    # 效果: 向当前会话 JSONL 追加一条记录，并刷新 sessions.json 的活跃时间与计数。
+    # JSON 文件变化: 当前 <session_id>.jsonl 追加 1 行；sessions.json 的对应 message_count +1。
     def save_turn(self, role: str, content: Any) -> None:
         if not self.current_session_id:
             return
@@ -181,6 +211,9 @@ class SessionStore:
             "ts": time.time(),
         })
 
+    # 作用: 记录一次工具调用及其返回结果（成对写入）。
+    # 效果: 连续追加 tool_use 与 tool_result 两条记录，保持调用链可回放。
+    # JSON 文件变化: 当前 <session_id>.jsonl 追加 2 行；sessions.json 的对应 message_count +2。
     def save_tool_result(self, tool_use_id: str, name: str,
                          tool_input: dict, result: str) -> None:
         if not self.current_session_id:
@@ -200,6 +233,9 @@ class SessionStore:
             "ts": ts,
         })
 
+    # 作用: 向指定会话 JSONL 追加一条 transcript 记录。
+    # 效果: 统一封装“追加 + 更新索引计数/活跃时间”的写路径。
+    # JSON 文件变化: <session_id>.jsonl 末尾追加 1 行；sessions.json 对应元数据会被重写更新。
     def append_transcript(self, session_id: str, record: dict) -> None:
         path = self._session_path(session_id)
         with open(path, "a", encoding="utf-8") as f:
@@ -211,6 +247,9 @@ class SessionStore:
             self._index[session_id]["message_count"] += 1
             self._save_index()
 
+    # 作用: 将扁平 JSONL 记录重建为 Anthropic API 需要的 messages[] 结构。
+    # 效果: 合并 tool_use/tool_result 到正确 role，恢复可继续对话的上下文。
+    # JSON 文件变化: 无，仅读取与解析 JSONL，不写回文件。
     def _rebuild_history(self, path: Path) -> list[dict]:
         """
         从 JSONL 行重建 API 格式的消息列表。
@@ -291,6 +330,9 @@ class SessionStore:
 
         return messages
 
+    # 作用: 按 last_active 倒序列出所有会话元数据。
+    # 效果: 返回可用于 REPL 展示/切换的 (session_id, meta) 列表。
+    # JSON 文件变化: 无，仅使用内存中的 _index（来源于 sessions.json）。
     def list_sessions(self) -> list[tuple[str, dict]]:
         items = list(self._index.items())
         items.sort(key=lambda x: x[1].get("last_active", ""), reverse=True)
@@ -373,6 +415,19 @@ class ContextGuard:
                             )
         return total
 
+# [
+#     {"role": "user", "content": "帮我看下日志里报错原因"},
+#     {"role": "assistant", "content": [
+#         {"type": "tool_use", "id": "toolu_1", "name": "read_file", "input": {"file_path": "huge.log"}}
+#     ]},
+#     {"role": "user", "content": [
+#         {
+#             "type": "tool_result",
+#             "tool_use_id": "toolu_1",
+#             "content": "line1...\nline2...\n...保留前部...\n\n[... truncated (120000 chars total, showing first 21600) ...]"
+#         }
+#     ]}
+# ]
     def truncate_tool_result(self, result: str, max_fraction: float = 0.3) -> str:
         """在换行边界处只保留头部进行截断。"""
         max_chars = int(self.max_tokens * 4 * max_fraction)
@@ -404,6 +459,7 @@ class ContextGuard:
         old_messages = messages[:compress_count]
         recent_messages = messages[compress_count:]
 
+        # 将前半部分的消息序列化为文本, 在压缩之前, 还专门对原本的 json 格式, 进行了转化
         old_text = _serialize_messages_for_summary(old_messages)
 
         summary_prompt = (
@@ -412,7 +468,7 @@ class ContextGuard:
             "只输出摘要，不要前言。\n\n"
             f"{old_text}"
         )
-
+# 其实就是调用了大模型进行压缩. 
         try:
             summary_resp = api_client.messages.create(
                 model=model,
@@ -450,6 +506,7 @@ class ContextGuard:
                 "content": [{"type": "text", "text": "好的，我已掌握此前对话上下文。"}],
             },
         ]
+        # 将压缩后的摘要与后半部分消息合并
         compacted.extend(recent_messages)
         return compacted
 
@@ -501,6 +558,8 @@ class ContextGuard:
                 }
                 if tools:
                     kwargs["tools"] = tools
+                    
+                    # 真正的大模型调用, 在 guard 只能够触发的. 
                 result = api_client.messages.create(**kwargs)
                 logtool.log_api_interaction(
                     model=kwargs["model"],
@@ -514,7 +573,8 @@ class ContextGuard:
                     messages.clear()
                     messages.extend(current_messages)
                 return result
-
+            # 先是正常的请求, 失败了之后, 才会触发压缩
+            # 然后再带着“处理后的 messages”重试下一轮请求。 
             except Exception as exc:
                 error_str = str(exc).lower()
                 is_overflow = ("context" in error_str or "token" in error_str)
@@ -711,7 +771,7 @@ def handle_repl_command(
         if len(matched) > 1:
             print_warn(f"  前缀不唯一，匹配到: {', '.join(matched)}")
             return True, messages
-
+        # 在这里, 将内存中的消息列表, 变为从 store 里面, 读取到的消息列表 .
         sid = matched[0]
         new_messages = store.load_session(sid)
         print_session(f"  已切换到会话: {sid} ({len(new_messages)} 条消息)")
