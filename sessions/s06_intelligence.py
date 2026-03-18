@@ -144,6 +144,7 @@ class BootstrapLoader:
     def load_all(self, mode: str = "full") -> dict[str, str]:
         if mode == "none":
             return {}
+        
         names = ["AGENTS.md", "TOOLS.md"] if mode == "minimal" else list(BOOTSTRAP_FILES)
         result: dict[str, str] = {}
         total = 0
@@ -193,6 +194,7 @@ class SkillsManager:
         self.workspace_dir = workspace_dir
         self.skills: list[dict[str, str]] = []
 
+    # 解析 SKILL.md 的 frontmatter. 就是根据特定格式读取, 解析, 提取出 name, description, invocation 等信息. 
     def _parse_frontmatter(self, text: str) -> dict[str, str]:
         """解析简单的 YAML frontmatter, 不依赖 pyyaml."""
         meta: dict[str, str] = {}
@@ -317,6 +319,15 @@ class MemoryStore:
             return path.read_text(encoding="utf-8").strip()
         except Exception:
             return ""
+
+# [
+#   {"path": "MEMORY.md", "text": "用户喜欢 Python。"},
+#   {"path": "MEMORY.md", "text": "用户不喜欢太长回复。"},
+#   {"path": "2026-03-18.jsonl [preference]", "text": "用户最喜欢蓝色"},
+#   {"path": "2026-03-18.jsonl [context]", "text": "用户正在学习 claw0 s06"},
+# ]
+# {"ts": "2026-03-18T12:41:44.322731+00:00", "category": "context", "content": "用户希望创建工作区文件来体验完整系统功能"}
+# {"ts": "2026-03-18T12:42:45.795951+00:00", "category": "preference", "content": "用户最喜欢的颜色是蓝色"}
 
     def _load_all_chunks(self) -> list[dict[str, str]]:
         """加载所有记忆并拆分为块 (path + text)."""
@@ -673,6 +684,8 @@ def process_tool_call(tool_name: str, tool_input: dict) -> str:
 # 模式: full (主 agent) / minimal (子 agent / cron) / none (最小化)
 
 
+
+# 这其实就是, rule, rule format, claude.md, agents.md 
 def build_system_prompt(
     mode: str = "full",
     bootstrap: dict[str, str] | None = None,
@@ -746,6 +759,17 @@ def build_system_prompt(
     sections.append(f"## 通道\n\n{hints.get(channel, f'你正在 {channel} 通道中回复。')}")
 
     return "\n\n".join(sections)
+# 0 =
+# '你是一个有帮助的个人 AI 助手。'
+# 1 =
+# '## 记忆\n\n### 召回记忆（自动搜索）\n\n- [2026-03-18.jsonl [context]] 用户希望创建工作区文件来体验完整系统功能'
+# 2 =
+# '## 记忆使用说明\n\n- 使用 memory_write 保存重要的用户事实与偏好。\n- 在对话中自然引用已记住的信息。\n- 使用 memory_search 回忆具体的历史内容。'
+# 3 =
+# '## 运行时上下文\n\n- Agent ID: main\n- 模型: kimi-k2.5\n- 通道: terminal\n- 当前时间: 2026-03-18 12:55 UTC\n- 提示词模式: full'
+# 4 =
+# '## 通道\n\n你正在终端 REPL 中回复。支持 Markdown。'
+# len() =
 
 
 # ---------------------------------------------------------------------------
@@ -838,6 +862,7 @@ def _auto_recall(user_message: str) -> str:
     return "\n".join(f"- [{r['path']}] {r['snippet']}" for r in results)
 
 
+# 这里的 agent, 就是一个比较纯正的 agent 实现, 就是 msg loop. 
 def agent_loop() -> None:
     # 启动阶段: 加载 Bootstrap 文件, 发现技能 (技能仅在启动时发现一次)
     loader = BootstrapLoader(WORKSPACE_DIR)
@@ -881,6 +906,7 @@ def agent_loop() -> None:
                 continue
 
         # 自动记忆搜索 -- 将相关记忆注入系统提示词
+        # 这里可以看做是 rag 的简单试下. 
         memory_context = _auto_recall(user_input)
         if memory_context:
             print_info("  [自动召回] 找到相关记忆")
