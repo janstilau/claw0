@@ -837,6 +837,7 @@ def agent_loop() -> None:
                 if assistant_text:
                     print_assistant(assistant_text)
                     chunks = chunk_message(assistant_text, default_channel)
+                    # 真正的发送, 变为了 入队的操作
                     for chunk in chunks:
                         queue.enqueue(default_channel, default_to, chunk)
                 break
