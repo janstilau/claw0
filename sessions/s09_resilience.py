@@ -129,7 +129,7 @@ def print_tool(name: str, detail: str) -> None:
 # 1. FailoverReason -- 对 API 调用失败原因进行分类
 # ---------------------------------------------------------------------------
 
-
+# 这是 PYthon 里面的枚举定义.
 class FailoverReason(Enum):
     """每种原因对应不同的重试策略."""
     rate_limit = "rate_limit"
@@ -637,12 +637,19 @@ class ResilienceRunner:
         context_guard: ContextGuard | None = None,
         simulated_failure: SimulatedFailure | None = None,
     ):
+        # Layer 1 依赖: 配置池(含冷却状态/失败原因)
         self.profile_manager = profile_manager
+        # 主模型: 正常路径优先使用
         self.model_id = model_id
+        # 回退模型链: 主模型与主配置失败后依次尝试
         self.fallback_models = fallback_models or []
+        # Layer 2 依赖: 负责上下文截断与摘要压缩
         self.guard = context_guard or ContextGuard()
+        # 演示/测试注入点: 可在真实请求前抛出指定失败
         self.simulated_failure = simulated_failure
 
+        # Layer 3 的最大循环次数与配置数量相关:
+        # 配置越多, 允许的工具调用轮次上限越高, 避免过早中止。
         num_profiles = len(profile_manager.profiles)
         self.max_iterations = min(
             max(BASE_RETRY + PER_PROFILE * num_profiles, 32),
@@ -667,37 +674,51 @@ class ResilienceRunner:
         返回 (final_response, updated_messages).
         所有配置和备选模型都耗尽时抛出 RuntimeError.
         """
+        # current_messages 是本次调用的工作副本;
+        # 不直接改传入 messages, 避免中途失败污染上层状态。
         current_messages = list(messages)
+        # 记录本次 run 已尝试过的 profile 名称,
+        # 防止在同一次执行中反复命中同一配置造成死循环。
         profiles_tried: set[str] = set()
 
         # ---- LAYER 1: Auth Rotation ----
-        # Iterate through available profiles. On auth/rate/timeout failures,
-        # mark the profile and try the next one.
+        # 在可用配置之间轮转:
+        # 1) 跳过冷却中的配置
+        # 2) 若 auth/rate/timeout/billing 等失败, 打冷却并尝试下一个
+        # 3) 每次 run 最多遍历 profile 数量次, 保证有界结束
         for _rotation in range(len(self.profile_manager.profiles)):
             profile = self.profile_manager.select_profile()
             if profile is None:
+                # 没有可用配置(全部在冷却), 直接退出 Layer 1 转入回退模型逻辑
                 print_warn("All profiles on cooldown")
                 break
             if profile.name in profiles_tried:
+                # 理论兜底: 即使 select_profile 返回重复项,
+                # 也确保本轮不重复尝试同一配置。
                 break
             profiles_tried.add(profile.name)
 
             if len(profiles_tried) > 1:
+                # 从第二个配置起计为一次“轮换”
                 self.total_rotations += 1
                 print_resilience(
                     f"正在轮换到配置 '{profile.name}'"
                 )
 
+            # 每个 profile 构造独立 client, 避免认证态串扰。
             api_client = Anthropic(
                 api_key=profile.api_key,
                 base_url=os.getenv("ANTHROPIC_BASE_URL") or None,
             )
 
             # ---- 第2层: 溢出恢复 ----
-            # 上下文溢出时压缩消息并重试。
+            # 上下文溢出时在同一 profile 内进行“渐进式恢复”:
+            # 先截断工具输出, 再摘要压缩历史, 每次压缩后重试 Layer 3。
             layer2_messages = list(current_messages)
             for compact_attempt in range(MAX_OVERFLOW_COMPACTION):
                 try:
+                    # attempts 代表一次“外层可见”的 API 执行尝试,
+                    # 包括主模型/回退模型路径。
                     self.total_attempts += 1
 
                     # 在真实 API 调用前检查模拟失败
@@ -709,11 +730,14 @@ class ResilienceRunner:
                         api_client, self.model_id, system,
                         layer2_messages, tools,
                     )
+                    # 走到这里表示本次 profile + 当前消息状态下执行成功,
+                    # 清除失败状态并立即返回结果(短路成功路径)。
                     self.profile_manager.mark_success(profile)
                     self.total_successes += 1
                     return result, layer2_messages
 
                 except Exception as exc:
+                    # 所有异常统一先分类, 再路由到不同恢复策略。
                     reason = classify_failure(exc)
                     self.total_failures += 1
 
@@ -724,16 +748,21 @@ class ResilienceRunner:
                                 f"Context overflow (attempt {compact_attempt + 1}/"
                                 f"{MAX_OVERFLOW_COMPACTION}), compacting..."
                             )
-                            # Stage 1: truncate tool results
+                            # 第一步: 截断过大的 tool_result 内容,
+                            # 快速削减最容易暴涨的上下文部分。
                             layer2_messages = self.guard.truncate_tool_results(
                                 layer2_messages
                             )
-                            # Stage 2: compact history via LLM summary
+                            # 第二步: 对历史消息做摘要压缩,
+                            # 用短摘要替代旧长对话, 保留近期消息。
                             layer2_messages = self.guard.compact_history(
                                 layer2_messages, api_client, self.model_id,
                             )
+                            # 压缩后继续在同 profile 下重试 Layer 3。
                             continue
                         else:
+                            # 压缩次数耗尽仍溢出: 认为该配置在当前负载下不可用,
+                            # 标记较长冷却并切换 profile。
                             print_error(
                                 f"Overflow not resolved after "
                                 f"{MAX_OVERFLOW_COMPACTION} compaction attempts"
@@ -744,25 +773,28 @@ class ResilienceRunner:
                             break
 
                     elif reason in (FailoverReason.auth, FailoverReason.billing):
+                        # 认证/计费问题通常不会立即自愈, 冷却更长。
                         self.profile_manager.mark_failure(
                             profile, reason, cooldown_seconds=300
                         )
                         break  # try next profile
 
                     elif reason == FailoverReason.rate_limit:
+                        # 限流一般短时间可恢复, 使用中等冷却。
                         self.profile_manager.mark_failure(
                             profile, reason, cooldown_seconds=120
                         )
                         break  # try next profile
 
                     elif reason == FailoverReason.timeout:
+                        # 超时通常是瞬态网络问题, 冷却最短。
                         self.profile_manager.mark_failure(
                             profile, reason, cooldown_seconds=60
                         )
                         break  # try next profile
 
                     else:
-                        # 未知失败 -- 冷却后尝试下一个
+                        # 未知失败: 保守处理, 短冷却后切换配置。
                         self.profile_manager.mark_failure(
                             profile, reason, cooldown_seconds=120
                         )
@@ -774,9 +806,12 @@ class ResilienceRunner:
         if self.fallback_models:
             print_resilience("主配置已耗尽，开始尝试回退模型...")
             for fallback_model in self.fallback_models:
+                # 回退模型也沿用当前 profile 池;
+                # 先拿一个可用 profile, 再执行回退尝试。
                 profile = self.profile_manager.select_profile()
                 if profile is None:
-                    # 为回退尝试重置部分冷却
+                    # 若暂时无可用 profile, 为了提高回退成功率,
+                    # 仅对“可能已恢复”的故障(限流/超时)清空冷却。
                     for p in self.profile_manager.profiles:
                         if p.failure_reason in (
                             FailoverReason.rate_limit.value,
@@ -785,6 +820,7 @@ class ResilienceRunner:
                             p.cooldown_until = 0.0
                     profile = self.profile_manager.select_profile()
                 if profile is None:
+                    # 仍无可用 profile, 直接试下一个回退模型。
                     continue
 
                 print_resilience(
@@ -801,6 +837,8 @@ class ResilienceRunner:
                     if self.simulated_failure:
                         self.simulated_failure.check_and_fire()
 
+                    # 回退路径复用同一 Layer 3 循环,
+                    # 区别仅在 model 从主模型切到 fallback_model。
                     result, updated = self._run_attempt(
                         api_client, fallback_model, system,
                         current_messages, tools,
@@ -816,6 +854,7 @@ class ResilienceRunner:
                         f"回退模型 '{fallback_model}' 失败: "
                         f"{reason.value} -- {exc}"
                     )
+                    # 单个回退模型失败不立即终止, 继续尝试回退链后续模型。
                     continue
 
         raise RuntimeError(
@@ -838,12 +877,17 @@ class ResilienceRunner:
         end_turn 时返回 (final_response, updated_messages).
         任何 API 异常都向外层传播.
         """
+        # 使用副本确保调用方可控地接收“成功后的完整消息历史”。
         current_messages = list(messages)
         iteration = 0
 
+        # 这是标准 agent 运行环:
+        # assistant 可能先请求 tool_use, 再根据 tool_result 继续推理,
+        # 直到 stop_reason=end_turn。
         while iteration < self.max_iterations:
             iteration += 1
 
+            # 一次真实模型调用, 可能产出 text 或 tool_use 块。
             response = api_client.messages.create(
                 model=model,
                 max_tokens=8096,
@@ -851,6 +895,7 @@ class ResilienceRunner:
                 tools=tools,
                 messages=current_messages,
             )
+            # 全量记录请求与响应, 便于排障和教学回放。
             logtool.log_api_interaction(
                 model=model,
                 system=system,
@@ -866,6 +911,8 @@ class ResilienceRunner:
                 if block.type == "text":
                     assistant_content.append({"type": "text", "text": block.text})
                 elif block.type == "tool_use":
+                    # tool_use 需要保留 id/name/input,
+                    # 以便下一条 user(tool_result)正确回填。
                     assistant_content.append({
                         "type": "tool_use",
                         "id": block.id,
@@ -878,9 +925,11 @@ class ResilienceRunner:
             })
 
             if response.stop_reason == "end_turn":
+                # 模型确认本轮结束, 将完整历史返回上层。
                 return response, current_messages
 
             elif response.stop_reason == "tool_use":
+                # 模型请求工具: 串行执行所有 tool_use, 收集结果后回喂。
                 tool_results = []
                 for block in response.content:
                     if block.type != "tool_use":
@@ -895,13 +944,16 @@ class ResilienceRunner:
                     "role": "user",
                     "content": tool_results,
                 })
+                # 继续下一轮, 让模型消费 tool_result。
                 continue
 
             else:
-                # Unexpected stop_reason (e.g. max_tokens) -- treat as end_turn
+                # 兜底策略: 对未知 stop_reason(如 max_tokens)按“本轮结束”处理,
+                # 避免陷入不可预期分支。
                 return response, current_messages
 
         raise RuntimeError(
+            # 防止 tool_use 循环无界增长导致资源耗尽。
             f"Tool-use loop exceeded {self.max_iterations} iterations"
         )
 
